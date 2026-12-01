@@ -1,0 +1,13 @@
+# PUBLIC shared test repo. Nested call: outer -> inner. Replace 0226f534fe33493299907389c0e9ce265291ec9a with the commit that holds inner.yml.
+name: outer
+on:
+  workflow_call:
+    inputs:
+      label: { type: string, required: true }
+permissions: {}
+jobs:
+  nested:
+    permissions: { id-token: write }
+    uses: woocommerce/broker-test-shared/.github/workflows/inner.yml@0226f534fe33493299907389c0e9ce265291ec9a
+    with:
+      label: ${{ inputs.label }}
