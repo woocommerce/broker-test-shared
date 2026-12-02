@@ -1,0 +1,40 @@
+# 19b end-to-end test (WOO6-878). Stands in for the real download workflow: it gets an OIDC token for the
+# broker's audience and hands it to a laptop, encrypted to a one-off public key, so the laptop can POST it
+# to a sandbox that runners can't reach. The token is never printed.
+name: download
+on:
+  workflow_call:
+    inputs:
+      recipient-public-key:
+        description: Base64 of a PEM RSA public key. The token is encrypted to it.
+        required: true
+        type: string
+permissions: {}
+jobs:
+  token:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    steps:
+      - name: Encrypt an OIDC token for the broker
+        env:
+          RECIPIENT: ${{ inputs.recipient-public-key }}
+          AUDIENCE: https://public-api.wordpress.com/wpcom/v2/private-dependencies
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir out
+          printf '%s' "$RECIPIENT" | base64 -d > recipient.pem
+          openssl pkey -pubin -in recipient.pem -noout
+          curl -fsS -G -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            --data-urlencode "audience=$AUDIENCE" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er .value > token
+          openssl rand -hex 32 > key
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in token -out out/token.enc -pass file:key
+          openssl pkeyutl -encrypt -pubin -inkey recipient.pem -pkeyopt rsa_padding_mode:oaep \
+            -pkeyopt rsa_oaep_md:sha256 -in key -out out/key.enc
+          rm -f token key
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: broker-e2e-token
+          path: out/
+          retention-days: 1
